@@ -21,7 +21,9 @@ class ProfileViewModel extends ChangeNotifier {
   }) : _currentUserId = currentUserId ?? (() => client.auth.currentUser?.id),
        _authStateChanges =
            authStateChanges ?? client.auth.onAuthStateChange.map((_) {}) {
-    _authSubscription = _authStateChanges.listen((_) {
+    _authSubscription = _authStateChanges.handleError((Object _) {}).listen((
+      _,
+    ) {
       if (_currentUserId() != _loadedUserId) {
         unawaited(load());
       }
@@ -141,20 +143,24 @@ class ProfileViewModel extends ChangeNotifier {
     await _save();
   }
 
-  void setCustomTargets({
+  Future<bool> setCustomTargets({
     required double calories,
     required double protein,
     required double carbs,
     required double fat,
-  }) {
-    if (loadState != ProfileLoadState.loaded) return;
+  }) async {
+    if (loadState != ProfileLoadState.loaded) return false;
     profile
       ..calorieTarget = calories
       ..proteinTarget = protein
       ..carbsTarget = carbs
       ..fatTarget = fat
       ..targetsAreEstimated = false;
-    _scheduleSave();
+    _savePending = true;
+    saveError = null;
+    _saveTimer?.cancel();
+    await _save();
+    return saveState == ProfileSaveState.saved;
   }
 
   void _scheduleSave() {
@@ -187,7 +193,17 @@ class ProfileViewModel extends ChangeNotifier {
       profile: profile.copy(),
       onboarded: onboarded,
     );
-    await _pendingStore.save(pending);
+    try {
+      await _pendingStore.save(pending);
+    } catch (error) {
+      if (_currentUserId() != userId) return;
+      debugPrint('Could not save pending profile changes: $error');
+      _savePending = true;
+      saveState = ProfileSaveState.failed;
+      saveError = 'Could not save changes on this device. Please retry.';
+      notifyListeners();
+      return;
+    }
     if (_currentUserId() != userId) return;
     saveState = ProfileSaveState.saving;
     saveError = null;

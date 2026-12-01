@@ -18,6 +18,30 @@ enum ReportRange {
   final int days;
 }
 
+Future<T> _loadWithDiagnostics<T>(
+  String operation,
+  Future<T> Function() load,
+) async {
+  try {
+    return await load();
+  } catch (error) {
+    if (kDebugMode) {
+      final details = error
+          .toString()
+          .replaceAll(
+            RegExp(r'\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b'),
+            '<redacted JWT>',
+          )
+          .replaceAll(
+            RegExp(r'Bearer\s+\S+', caseSensitive: false),
+            'Bearer <redacted>',
+          );
+      debugPrint('Diary $operation failed (${error.runtimeType}): $details');
+    }
+    rethrow;
+  }
+}
+
 class DiaryViewModel extends ChangeNotifier {
   DiaryViewModel(
     this._meals,
@@ -38,6 +62,7 @@ class DiaryViewModel extends ChangeNotifier {
   Set<String> _favorites = {};
   bool _loading = true;
   String? _error;
+  String? _favoritesError;
   String? _userId;
   int _loadGeneration = 0;
   ReportRange _reportRange = ReportRange.week;
@@ -48,6 +73,7 @@ class DiaryViewModel extends ChangeNotifier {
   List<MealEntry> get entries => List.unmodifiable(_entries);
   bool get loading => _loading;
   String? get error => _error;
+  String? get favoritesError => _favoritesError;
   List<DailyNutrition> get reportNutrition => List.unmodifiable(_report);
   List<FoodFrequency> get foodFrequencies =>
       List.unmodifiable(_foodFrequencies);
@@ -98,6 +124,7 @@ class DiaryViewModel extends ChangeNotifier {
     _report = [];
     _foodFrequencies = [];
     _error = null;
+    _favoritesError = null;
     _reportError = null;
     _foodFrequenciesError = null;
     _loading = userId != null;
@@ -110,19 +137,24 @@ class DiaryViewModel extends ChangeNotifier {
   Future<void> load() async {
     final userId = _userId;
     if (userId == null) return;
+    if (kDebugMode) debugPrint('Diary load started.');
     final generation = ++_loadGeneration;
     _loading = true;
     _error = null;
+    _favoritesError = null;
     notifyListeners();
+    final favoritesFuture = _loadWithDiagnostics(
+      'favorites query',
+      _foods.loadFavorites,
+    );
+    unawaited(_loadFavorites(favoritesFuture, userId, generation));
     try {
-      final result = await Future.wait([
-        _meals.loadToday(_timezone),
-        _foods.loadFavorites(),
-      ]);
+      final entries = await _loadWithDiagnostics(
+        'meal query',
+        () => _meals.loadToday(_timezone),
+      );
       if (_userId != userId || _loadGeneration != generation) return;
-      _entries = result[0] as List<MealEntry>;
-      _favoriteFoods = result[1] as List<Food>;
-      _favorites = _favoriteFoods.map((food) => food.id).toSet();
+      _entries = entries;
     } catch (_) {
       if (_userId != userId || _loadGeneration != generation) return;
       _error = 'Unable to load your meals.';
@@ -131,6 +163,26 @@ class DiaryViewModel extends ChangeNotifier {
     _loading = false;
     notifyListeners();
     await loadReport(userId: userId, generation: generation);
+  }
+
+  Future<void> _loadFavorites(
+    Future<List<Food>> favoritesFuture,
+    String userId,
+    int generation,
+  ) async {
+    try {
+      final favorites = await favoritesFuture;
+      if (_userId != userId || _loadGeneration != generation) return;
+      _favoriteFoods = favorites;
+      _favorites = favorites.map((food) => food.id).toSet();
+      _favoritesError = null;
+    } catch (_) {
+      if (_userId != userId || _loadGeneration != generation) return;
+      _favoritesError = 'Unable to load your favorites.';
+    }
+    if (_userId == userId && _loadGeneration == generation) {
+      notifyListeners();
+    }
   }
 
   Future<void> selectReportRange(ReportRange range) async {

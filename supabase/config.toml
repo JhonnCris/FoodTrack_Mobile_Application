@@ -416,3 +416,6 @@ enabled = true
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
 [functions.delete-account]
 verify_jwt = true
+
+[functions.usda-food-search]
+verify_jwt = true

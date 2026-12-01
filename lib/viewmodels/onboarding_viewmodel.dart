@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 /// Only tracks which step the wizard is on. Answers are written straight
 /// into ProfileViewModel as the user fills each step.
 class OnboardingViewModel extends ChangeNotifier {
-  static const totalSteps = 5;
+  static const totalSteps = 7;
   int _step = 0;
   int get step => _step;
   bool get isFirst => _step == 0;

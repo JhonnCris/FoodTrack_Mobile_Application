@@ -7,8 +7,9 @@ import '../viewmodels/onboarding_viewmodel.dart';
 import '../viewmodels/profile_viewmodel.dart';
 import '../viewmodels/recommendation_viewmodel.dart';
 import '../viewmodels/diary_viewmodel.dart';
+import 'widgets/goal_icon.dart';
 
-/// 5 short steps: profile -> body -> goal+activity -> diet+allergies -> review.
+/// The profile setup flow shown after authentication.
 class OnboardingView extends StatelessWidget {
   const OnboardingView({super.key});
 
@@ -21,15 +22,18 @@ class OnboardingView extends StatelessWidget {
       const _AccountStep(),
       const _BodyStep(),
       const _GoalStep(),
+      const _ActivityStep(),
       const _DietStep(),
+      const _PreferencesStep(),
       const _ReviewStep(),
     ];
 
     return Scaffold(
       appBar: AppBar(
         leading: ob.isFirst
-            ? null
+            ? const Icon(Icons.restaurant_rounded)
             : IconButton(
+                tooltip: 'Previous step',
                 icon: const Icon(Icons.arrow_back),
                 onPressed: ob.back,
               ),
@@ -42,28 +46,53 @@ class OnboardingView extends StatelessWidget {
         children: [
           LinearProgressIndicator(value: ob.progress, minHeight: 4),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
-              child: steps[ob.step],
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: SingleChildScrollView(
+                  key: ValueKey(ob.step),
+                  padding: const EdgeInsets.all(20),
+                  child: steps[ob.step],
+                ),
+              ),
             ),
           ),
           SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: FilledButton(
-                onPressed: () {
-                  if (ob.isLast) {
-                    profileVm.completeOnboarding();
-                    context.read<RecommendationViewModel>().generate(
-                      profileVm.profile,
-                      context.read<DiaryViewModel>(),
-                      trigger: 'onboarding',
-                    );
-                  } else {
-                    ob.next();
-                  }
-                },
-                child: Text(ob.isLast ? 'Finish & see my plan' : 'Continue'),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Row(
+                  children: [
+                    if (!ob.isFirst) ...[
+                      OutlinedButton(
+                        onPressed: ob.back,
+                        child: const Text('Back'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          if (ob.isLast) {
+                            profileVm.completeOnboarding();
+                            context.read<RecommendationViewModel>().generate(
+                              profileVm.profile,
+                              context.read<DiaryViewModel>(),
+                              trigger: 'onboarding',
+                            );
+                          } else {
+                            ob.next();
+                          }
+                        },
+                        child: Text(
+                          ob.isLast ? 'Generate my recommendations' : 'Next',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -73,12 +102,15 @@ class OnboardingView extends StatelessWidget {
   }
 }
 
-Widget _title(String t, String sub) => Column(
+Widget _title(BuildContext context, String t, String sub) => Column(
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
     Text(t, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
     const SizedBox(height: 6),
-    Text(sub, style: TextStyle(color: Colors.grey.shade700)),
+    Text(
+      sub,
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
     const SizedBox(height: 24),
   ],
 );
@@ -93,10 +125,12 @@ class _AccountStep extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _title(
-          'Welcome to FoodTrack 🥗',
+          context,
+          'Welcome to FoodTrack',
           'Tell us what to call you so we can personalize your food ideas.',
         ),
-        TextField(
+        TextFormField(
+          initialValue: vm.profile.name == 'Guest' ? '' : vm.profile.name,
           onChanged: (v) =>
               vm.profile.name = v.trim().isEmpty ? 'Guest' : v.trim(),
           decoration: const InputDecoration(labelText: 'Name'),
@@ -117,7 +151,8 @@ class _BodyStep extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _title(
-          'About you',
+          context,
+          'Your starting point',
           'Used only to estimate your daily targets. You can change this anytime.',
         ),
         SizedBox(
@@ -154,7 +189,10 @@ class _BodyStep extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'Enter your exact details. You can update these later.',
-          style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 13,
+          ),
         ),
         const SizedBox(height: 12),
         ListTile(
@@ -239,7 +277,11 @@ class _GoalStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _title('Your goal', 'Pick the one that matters most right now.'),
+        _title(
+          context,
+          'What’s your main goal?',
+          'Pick the one that matters most right now.',
+        ),
         ...FitnessGoal.values.map(
           (g) => Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -249,63 +291,76 @@ class _GoalStep extends StatelessWidget {
                   : null,
               child: ListTile(
                 minVerticalPadding: 14,
-                leading: const Icon(Icons.flag_outlined),
+                leading: GoalIcon(g),
                 title: Text(
                   g.label,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                trailing: p.goal == g ? const Icon(Icons.check_circle) : null,
+                selected: p.goal == g,
+                trailing: Icon(
+                  p.goal == g
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
                 onTap: () => vm.update((x) => x.goal = g),
               ),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Activity level',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: ActivityLevel.values
-              .map(
-                (a) => ChoiceChip(
-                  label: Text(a.label),
-                  selected: p.activity == a,
-                  onSelected: (_) => vm.update((x) => x.activity = a),
-                ),
-              )
-              .toList(),
         ),
       ],
     );
   }
 }
 
-class _DietStep extends StatefulWidget {
-  const _DietStep();
+class _ActivityStep extends StatelessWidget {
+  const _ActivityStep();
 
   @override
-  State<_DietStep> createState() => _DietStepState();
+  Widget build(BuildContext context) {
+    final vm = context.watch<ProfileViewModel>();
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _title(
+          context,
+          'How active are you?',
+          'Choose what best matches a typical week.',
+        ),
+        for (final activity in ActivityLevel.values)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Card(
+              color: vm.profile.activity == activity
+                  ? colors.primaryContainer
+                  : null,
+              child: ListTile(
+                title: Text(activity.label),
+                subtitle: Text(switch (activity) {
+                  ActivityLevel.sedentary =>
+                    'Mostly seated with little exercise',
+                  ActivityLevel.light => 'Light exercise 1–3 days a week',
+                  ActivityLevel.moderate => 'Exercise 3–5 days a week',
+                  ActivityLevel.active => 'Hard exercise 6–7 days a week',
+                }),
+                selected: vm.profile.activity == activity,
+                trailing: Icon(
+                  vm.profile.activity == activity
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                onTap: () =>
+                    vm.update((profile) => profile.activity = activity),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
-class _DietStepState extends State<_DietStep> {
-  final _dislikeController = TextEditingController();
-
-  @override
-  void dispose() {
-    _dislikeController.dispose();
-    super.dispose();
-  }
-
-  void _addDislike(ProfileViewModel vm, String value) {
-    final dislike = value.trim();
-    if (dislike.isEmpty) return;
-    vm.update((profile) => profile.dislikedFoods.add(dislike));
-    _dislikeController.clear();
-  }
+class _DietStep extends StatelessWidget {
+  const _DietStep();
 
   @override
   Widget build(BuildContext context) {
@@ -315,7 +370,8 @@ class _DietStepState extends State<_DietStep> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _title(
-          'Diet & allergies',
+          context,
+          'Make it work for you',
           'We\'ll leave out foods that conflict with these.',
         ),
         const Text('Diet', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -352,7 +408,46 @@ class _DietStepState extends State<_DietStep> {
               )
               .toList(),
         ),
-        const SizedBox(height: 20),
+      ],
+    );
+  }
+}
+
+class _PreferencesStep extends StatefulWidget {
+  const _PreferencesStep();
+
+  @override
+  State<_PreferencesStep> createState() => _PreferencesStepState();
+}
+
+class _PreferencesStepState extends State<_PreferencesStep> {
+  final _dislikeController = TextEditingController();
+
+  @override
+  void dispose() {
+    _dislikeController.dispose();
+    super.dispose();
+  }
+
+  void _addDislike(ProfileViewModel vm, String value) {
+    final dislike = value.trim();
+    if (dislike.isEmpty) return;
+    vm.update((profile) => profile.dislikedFoods.add(dislike));
+    _dislikeController.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = context.watch<ProfileViewModel>();
+    final p = vm.profile;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _title(
+          context,
+          'Fine-tune your plan',
+          'Tell us which foods to leave out of your recommendations.',
+        ),
         const Text(
           'Foods you dislike (optional)',
           style: TextStyle(fontWeight: FontWeight.w700),
@@ -360,7 +455,10 @@ class _DietStepState extends State<_DietStep> {
         const SizedBox(height: 4),
         Text(
           'We will leave matching foods out of your recommendations.',
-          style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 13,
+          ),
         ),
         if (p.dislikedFoods.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -424,7 +522,11 @@ class _ReviewStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _title('Looks good?', 'You can go back to change anything.'),
+        _title(
+          context,
+          'Review your plan',
+          'You can go back to change anything.',
+        ),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -435,7 +537,12 @@ class _ReviewStep extends StatelessWidget {
                   'Age / height / weight',
                   '${p.age} · ${p.heightCm.round()} cm · ${p.weightKg.round()} kg',
                 ),
-                row('Goal', p.goal.label),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: GoalIcon(p.goal),
+                  title: const Text('Goal'),
+                  subtitle: Text(p.goal.label),
+                ),
                 row('Activity', p.activity.label),
                 row('Diet', p.diet.label),
                 row(
@@ -447,6 +554,17 @@ class _ReviewStep extends StatelessWidget {
                   p.dislikedFoods.isEmpty ? 'None' : p.dislikedFoods.join(', '),
                 ),
               ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          color: Theme.of(context).colorScheme.primaryContainer,
+          child: ListTile(
+            leading: GoalIcon(p.goal),
+            title: Text('${p.calorieTarget.round()} kcal daily target'),
+            subtitle: Text(
+              '${p.proteinTarget.round()} g protein · ${p.carbsTarget.round()} g carbs · ${p.fatTarget.round()} g fat',
             ),
           ),
         ),

@@ -2,8 +2,8 @@
 
 ## Backend setup
 
-The Supabase backend schema is versioned in `supabase/migrations`. Food-image
-storage is intentionally deferred until suitable images are available.
+The Supabase backend schema and food-image storage are versioned in
+`supabase/migrations`.
 
 1. Create a Supabase project and authenticate with the Supabase CLI:
    `npx supabase login`.
@@ -63,9 +63,48 @@ favorites, custom foods, meal history, and recommendation history as a JSON
 file. The export can contain sensitive personal data; store and share it
 carefully.
 
+**Log > History** separates logged meal entries from foods saved to
+Favorites. Logged entries are shown
+newest first with pagination.
+
 Recommendation history stores only event metadata and recommended food IDs.
 It is automatically deleted after 90 days; this does not change the retention
 of meals or other account data. Previously exported copies are not affected.
+
+## Shared food catalog and online search
+
+The shared-catalog migration preserves the existing `created_by_user_id` and
+`visibility` columns for older app code while synchronizing them with
+`created_by` and `is_hidden`. New user foods are public by default; existing
+private foods stay hidden. Meal nutrition remains in the per-entry snapshot.
+
+USDA searches require an Edge Function secret and deployment:
+
+```text
+npx supabase secrets set USDA_API_KEY=YOUR_FOODDATA_CENTRAL_API_KEY
+npx supabase functions deploy usda-food-search
+npx supabase db push
+```
+
+The app calls the USDA function with the signed-in user's session; the API key
+is only read by the function. Open Food Facts is searched on demand and is
+attributed in the app as ODbL-licensed data. A result is added to the catalog
+only when selected, and the `(source, external_id)` unique index prevents
+duplicate imports. Open Food Facts product photos are shown when available and
+their HTTPS source URLs are saved with imported foods. USDA does not provide
+food photos, so the app searches Wikimedia Commons on demand; each displayed
+Commons photo includes a credit and license details, and may not be an exact
+match for the USDA food.
+The For You panel ranks up to 20 foods already in the shared catalog, including
+online foods after a user selects and saves them. Recommendations still require
+complete nutrition and must pass the user's allergy, diet, and dislike filters;
+newly saved online foods trigger a refresh.
+
+Users can post recipes with nutrition calculated from catalog ingredients, or
+look up nutrition from Open Food Facts/USDA when posting a single food. If no
+online match exists, nutrition can be entered manually and remains unverified.
+Optional photos are stored in the shared public `food-images` bucket (up to
+5 MB); only the food creator can attach a photo to their post.
 
 Account deletion uses the `delete-account` Edge Function and an Auth-user delete
 trigger. The trigger removes rows that would otherwise block cascades inside
@@ -97,14 +136,23 @@ HTTPS (or localhost) for the browser secure-storage API.
 
 ## Email confirmation and password recovery
 
-Native builds receive Supabase email callbacks at `foodtrack://auth`; browser
-builds return to the same web origin that requested the email. The app shows a
-new-password screen only after Supabase reports a password-recovery callback.
-In the Supabase Dashboard, go to **Authentication > URL Configuration** and add
-`foodtrack://auth` and each deployed web app URL (for example,
-`https://your-domain.example`) to **Additional Redirect URLs**. This must be
-configured in the hosted project as well as in this repository;
-`supabase/config.toml` only controls a local Supabase instance.
+Native builds receive Supabase email callbacks at `foodtrack://auth` through
+the SDK's app-links plugin. Browser builds return to the same web origin that
+requested the email. FoodTrack shows password fields after Supabase verifies
+the callback and reports a password-recovery session.
+
+In the hosted Supabase project, add `foodtrack://auth` and each deployed web
+origin to **Authentication > URL Configuration > Additional Redirect URLs**.
+Keep the recovery template's Supabase confirmation URL so Auth can verify the
+email link before redirecting. Local `supabase/config.toml` does not change the
+hosted project's settings. With PKCE, request and open the link in the same
+app installation or browser profile. Request a fresh link after rebuilding if
+an older link has already expired or been used.
+
+For a live check, use a disposable account in a staging project or local
+Supabase with Mailpit. Request a reset, open the email with the app closed and
+again in a separate warm-start test, complete the reset, then verify that the
+new password works, the old one fails, and a used or expired link is rejected.
 
 ## Android release signing
 

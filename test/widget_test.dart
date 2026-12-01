@@ -5,6 +5,7 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -15,7 +16,12 @@ void main() {
   testWidgets('shows setup instructions when services are unavailable', (
     WidgetTester tester,
   ) async {
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await tester.pumpWidget(const FoodTrackApp());
+    final theme = Theme.of(tester.element(find.text('Configuration required')));
+    expect(theme.scaffoldBackgroundColor, Colors.white);
+    expect(theme.colorScheme.primary, const Color(0xFF2E7D5B));
 
     expect(find.text('Configuration required'), findsOneWidget);
     expect(
@@ -37,6 +43,16 @@ void main() {
       await tester.pump();
 
       expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Image &&
+              widget.image is AssetImage &&
+              (widget.image as AssetImage).assetName ==
+                  'assets/images/branding/foodtrack_logo.webp',
+        ),
+        findsOneWidget,
+      );
     },
   );
 }

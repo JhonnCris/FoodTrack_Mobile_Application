@@ -18,18 +18,31 @@ class HomeView extends StatelessWidget {
   Widget build(BuildContext context) {
     final diary = context.watch<DiaryViewModel>();
     final profile = context.watch<ProfileViewModel>().profile;
+    final colors = Theme.of(context).colorScheme;
     final recs = context.watch<RecommendationViewModel>().items;
 
+    final useVerticalLayout =
+        MediaQuery.textScalerOf(context).scale(16) > 18 ||
+        MediaQuery.sizeOf(context).width < 360;
     final remaining = profile.calorieTarget - diary.totalCalories;
     final pct = (diary.totalCalories / profile.calorieTarget).clamp(0.0, 1.0);
 
     return Scaffold(
-      appBar: AppBar(title: Text('Hi, ${profile.name} 👋')),
+      appBar: AppBar(
+        title: Text('Hi, ${profile.name}'),
+        actions: [
+          IconButton(
+            tooltip: 'Profile',
+            onPressed: () => onGoToTab(4),
+            icon: const Icon(Icons.account_circle_outlined),
+          ),
+        ],
+      ),
       body: diary.error != null && diary.entries.isEmpty
           ? Padding(
               padding: const EdgeInsets.all(16),
               child: DiaryLoadStatus(
-                loading: false,
+                loading: diary.loading,
                 message: diary.error!,
                 onRetry: diary.load,
               ),
@@ -41,7 +54,7 @@ class HomeView extends StatelessWidget {
               children: [
                 if (diary.error != null)
                   DiaryLoadStatus(
-                    loading: false,
+                    loading: diary.loading,
                     message: diary.error!,
                     onRetry: diary.load,
                   ),
@@ -54,107 +67,114 @@ class HomeView extends StatelessWidget {
                       ),
                     ),
                   ),
-                // Calorie ring card
+                if (diary.hasIncompleteNutrition) const SizedBox(height: 12),
+                NutrientTargetNotice(
+                  periodLabel: "Today's intake",
+                  calories: diary.totalCalories,
+                  calorieTarget: profile.calorieTarget,
+                  protein: diary.totalProtein,
+                  proteinTarget: profile.proteinTarget,
+                  carbs: diary.totalCarbs,
+                  carbsTarget: profile.carbsTarget,
+                  fat: diary.totalFat,
+                  fatTarget: profile.fatTarget,
+                ),
+                const SizedBox(height: 12),
                 Card(
+                  color: colors.primaryContainer,
                   child: Padding(
                     padding: const EdgeInsets.all(20),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 120,
-                              height: 120,
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(color: colors.onPrimaryContainer),
+                      child: Row(
+                        children: [
+                          if (!useVerticalLayout) ...[
+                            SizedBox.square(
+                              dimension: 104,
                               child: Stack(
                                 alignment: Alignment.center,
+                                fit: StackFit.expand,
                                 children: [
-                                  SizedBox.expand(
-                                    child: CircularProgressIndicator(
-                                      value: pct,
-                                      strokeWidth: 10,
-                                      strokeCap: StrokeCap.round,
-                                      color: AppColors.green,
-                                      backgroundColor: AppColors.greenLight,
+                                  CircularProgressIndicator(
+                                    value: pct,
+                                    strokeWidth: 8,
+                                    strokeCap: StrokeCap.round,
+                                    color: colors.primary,
+                                    backgroundColor: colors.primary.withValues(
+                                      alpha: .18,
                                     ),
                                   ),
-                                  Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        diary.totalCalories.toStringAsFixed(0),
-                                        style: const TextStyle(
-                                          fontSize: 26,
-                                          fontWeight: FontWeight.w800,
-                                        ),
+                                  Center(
+                                    child: Text(
+                                      diary.totalCalories.toStringAsFixed(0),
+                                      style: const TextStyle(
+                                        fontSize: 24,
+                                        fontWeight: FontWeight.w800,
                                       ),
-                                      const Text(
-                                        'kcal eaten',
-                                        style: TextStyle(fontSize: 11),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 20),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _stat(
-                                    'Target',
-                                    profile.calorieTarget.toStringAsFixed(0),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  _stat(
-                                    remaining >= 0 ? 'Remaining' : 'Over by',
-                                    remaining.abs().toStringAsFixed(0),
-                                  ),
-                                  if (profile.targetsAreEstimated) ...[
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      'Estimated target',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.grey.shade600,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                            const SizedBox(width: 18),
                           ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Calories today',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  '${remaining.abs().round()} kcal ${remaining >= 0 ? 'remaining' : 'over target'}',
+                                  style: const TextStyle(
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '${diary.totalCalories.round()} of ${profile.calorieTarget.round()} kcal logged',
+                                ),
+                                if (profile.targetsAreEstimated)
+                                  const Text('Estimated target'),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SectionHeader('Macros'),
+                        MacroBar(
+                          label: 'Protein',
+                          value: diary.totalProtein,
+                          target: profile.proteinTarget,
+                          color: NutritionColors.of(context).protein,
                         ),
-                        const SizedBox(height: 20),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: MacroBar(
-                                label: 'Protein',
-                                value: diary.totalProtein,
-                                target: profile.proteinTarget,
-                                color: AppColors.protein,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: MacroBar(
-                                label: 'Carbs',
-                                value: diary.totalCarbs,
-                                target: profile.carbsTarget,
-                                color: AppColors.carbs,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: MacroBar(
-                                label: 'Fat',
-                                value: diary.totalFat,
-                                target: profile.fatTarget,
-                                color: AppColors.fat,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(height: 10),
+                        MacroBar(
+                          label: 'Carbs',
+                          value: diary.totalCarbs,
+                          target: profile.carbsTarget,
+                          color: NutritionColors.of(context).carbs,
+                        ),
+                        const SizedBox(height: 10),
+                        MacroBar(
+                          label: 'Fat',
+                          value: diary.totalFat,
+                          target: profile.fatTarget,
+                          color: NutritionColors.of(context).fat,
                         ),
                       ],
                     ),
@@ -172,7 +192,7 @@ class HomeView extends StatelessWidget {
                 const SectionHeader('Today\'s meals'),
                 ...MealType.values.map(
                   (t) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 12),
                     child: Card(
                       child: ListTile(
                         leading: SizedBox(
@@ -211,9 +231,15 @@ class HomeView extends StatelessWidget {
                       ),
                     ),
                   )
+                else if (useVerticalLayout)
+                  for (final recommendation in recs.take(5))
+                    FoodTile(
+                      food: recommendation.food,
+                      onTap: () => onGoToTab(3),
+                    )
                 else
                   SizedBox(
-                    height: 128,
+                    height: 150,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: recs.length.clamp(0, 5),
@@ -231,11 +257,18 @@ class HomeView extends StatelessWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    FoodImage(food: r.food, compact: true),
+                                    SizedBox(
+                                      width: 44,
+                                      height: 44,
+                                      child: FoodImage(
+                                        food: r.food,
+                                        compact: true,
+                                      ),
+                                    ),
                                     const Spacer(),
                                     Text(
                                       r.food.name,
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w600,
@@ -259,9 +292,9 @@ class HomeView extends StatelessWidget {
                 // Weekly report shortcut
                 Card(
                   child: ListTile(
-                    leading: const Icon(
+                    leading: Icon(
                       Icons.bar_chart_rounded,
-                      color: AppColors.green,
+                      color: NutritionColors.of(context).positive,
                     ),
                     title: const Text(
                       'Weekly report',
@@ -279,15 +312,4 @@ class HomeView extends StatelessWidget {
             ),
     );
   }
-
-  Widget _stat(String label, String value) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(label, style: const TextStyle(fontSize: 12)),
-      Text(
-        value,
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-      ),
-    ],
-  );
 }

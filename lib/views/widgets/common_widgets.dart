@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../data/food_repository.dart';
+
 import '../../core/app_theme.dart';
 import '../../core/app_image_assets.dart';
+import '../../models/daily_target_exceedance.dart';
 import '../../models/food.dart';
 import '../../models/meal_entry.dart';
 import '../../models/user_profile.dart';
@@ -47,7 +50,10 @@ class MacroBar extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           '${value.toStringAsFixed(0)} / ${target.toStringAsFixed(0)} g',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ],
     );
@@ -65,9 +71,11 @@ class SectionHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        Flexible(
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
         ),
         if (action != null)
           TextButton(onPressed: onAction, child: Text(action!)),
@@ -112,6 +120,88 @@ class DiaryLoadStatus extends StatelessWidget {
   );
 }
 
+class NutrientTargetNotice extends StatelessWidget {
+  const NutrientTargetNotice({
+    super.key,
+    required this.periodLabel,
+    required this.calories,
+    required this.calorieTarget,
+    required this.protein,
+    required this.proteinTarget,
+    required this.carbs,
+    required this.carbsTarget,
+    required this.fat,
+    required this.fatTarget,
+  });
+
+  final String periodLabel;
+  final double calories;
+  final double calorieTarget;
+  final double protein;
+  final double proteinTarget;
+  final double carbs;
+  final double carbsTarget;
+  final double fat;
+  final double fatTarget;
+
+  @override
+  Widget build(BuildContext context) {
+    final exceedances = findDailyTargetExceedances(
+      calories: calories,
+      calorieTarget: calorieTarget,
+      protein: protein,
+      proteinTarget: proteinTarget,
+      carbs: carbs,
+      carbsTarget: carbsTarget,
+      fat: fat,
+      fatTarget: fatTarget,
+    );
+    if (exceedances.isEmpty) return const SizedBox.shrink();
+
+    final colors = NutritionColors.of(context);
+    return Card(
+      color: colors.warningContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline, color: colors.warning),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$periodLabel is above one or more daily targets',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: colors.warning,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final exceedance in exceedances)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        exceedance.message,
+                        style: TextStyle(color: colors.warning),
+                      ),
+                    ),
+                  Text(
+                    'Targets are estimates, not medical limits. If you follow a prescribed nutrition plan, use your clinician or dietitian’s guidance.',
+                    style: TextStyle(fontSize: 12, color: colors.warning),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Chip with an icon AND text, so meaning never depends on color alone.
 class IndicatorChip extends StatelessWidget {
   final FoodIndicator indicator;
@@ -119,7 +209,9 @@ class IndicatorChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = indicator.positive ? AppColors.green : Colors.orange.shade800;
+    final c = indicator.positive
+        ? NutritionColors.of(context).positive
+        : NutritionColors.of(context).warning;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -179,7 +271,7 @@ class FoodTile extends StatelessWidget {
                 height: 48,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: AppColors.greenLight,
+                  color: Theme.of(context).colorScheme.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: FoodImage(food: food, compact: true),
@@ -202,9 +294,17 @@ class FoodTile extends StatelessWidget {
                           'Serving size: ${food.servingLabel} · ${food.formattedNutrient('calories', decimalPlaces: 0, unit: 'kcal')}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.grey.shade700,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (food.reactionCount > 0)
+                      Text(
+                        '${food.reactionCount} reactions',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     FoodCompatibilityWarning(food: food, profile: profile),
                   ],
                 ),
@@ -228,33 +328,154 @@ class FoodImageFallback extends StatelessWidget {
   Widget build(BuildContext context) => ColoredBox(
     color: Theme.of(context).colorScheme.surfaceContainerHighest,
     child: Center(
-      child: Text(
-        'Image\nhere',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: compact ? 10 : 16,
-          fontWeight: FontWeight.w600,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
+      child: Icon(
+        Icons.restaurant_rounded,
+        size: compact ? 22 : 38,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
     ),
   );
 }
 
-/// Displays a supplied local food image, or the explicit placeholder.
-class FoodImage extends StatelessWidget {
+/// Displays a food image, looking up Commons artwork for USDA foods when needed.
+class FoodImage extends StatefulWidget {
   final Food food;
   final bool compact;
 
   const FoodImage({super.key, required this.food, this.compact = false});
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
+  State<FoodImage> createState() => _FoodImageState();
+}
+
+class _FoodImageState extends State<FoodImage> {
+  late Future<FoodSourceImage?> _wikimediaImage;
+
+  @override
+  void initState() {
+    super.initState();
+    _wikimediaImage = _findWikimediaImage(widget.food);
+  }
+
+  @override
+  void didUpdateWidget(covariant FoodImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.food.id != widget.food.id ||
+        oldWidget.food.name != widget.food.name ||
+        oldWidget.food.sourceImageUrl != widget.food.sourceImageUrl) {
+      _wikimediaImage = _findWikimediaImage(widget.food);
+    }
+  }
+
+  Future<FoodSourceImage?> _findWikimediaImage(Food food) {
+    if (food.source != 'usda' || food.sourceImageUrl != null) {
+      return Future.value(null);
+    }
+    return context.read<FoodRepository>().searchWikimediaImage(food.name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final food = widget.food;
+    final compact = widget.compact;
+    final path = food.imagePath;
+    if (path != null) {
+      return _networkImage(
+        context.read<FoodRepository>().publicImageUrl(path),
+        null,
+      );
+    }
+    if (food.sourceImageUrl != null) {
+      return _networkImage(
+        food.sourceImageUrl!,
+        _openFoodFactsImageCredit(food),
+      );
+    }
+    if (food.source == 'usda') {
+      return FutureBuilder<FoodSourceImage?>(
+        future: _wikimediaImage,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            debugPrint(
+              'Wikimedia Commons image lookup failed: ${snapshot.error}',
+            );
+            return _assetImage(food.name, compact);
+          }
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            );
+          }
+          final image = snapshot.data;
+          return image == null
+              ? _assetImage(food.name, compact)
+              : _networkImage(image.url, image.attribution);
+        },
+      );
+    }
+    return _assetImage(food.name, compact);
+  }
+
+  String? _openFoodFactsImageCredit(Food food) {
+    if (food.source != 'openfoodfacts' || food.externalId == null) return null;
+    return 'Open Food Facts product image. Product page: '
+        'https://world.openfoodfacts.org/product/${food.externalId}';
+  }
+
+  // Compact food photos occupy slots up to 56 logical pixels wide.
+  int? get _thumbnailDecodeWidth => widget.compact
+      ? (56 * MediaQuery.devicePixelRatioOf(context)).ceil()
+      : null;
+
+  Widget _networkImage(String url, String? attribution) => Semantics(
+    button: attribution != null && !widget.compact,
+    label: attribution != null && !widget.compact
+        ? 'Food photo. Tap for image credit and license.'
+        : null,
+    child: GestureDetector(
+      onTap: attribution == null || widget.compact
+          ? null
+          : () => _showImageAttribution(attribution),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(widget.compact ? 12 : 16),
+        child: Image.network(
+          url,
+          cacheWidth: _thumbnailDecodeWidth,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, error) {
+            debugPrint('Food image failed to load: $error');
+            return FoodImageFallback(compact: widget.compact);
+          },
+        ),
+      ),
+    ),
+  );
+
+  Widget _assetImage(String name, bool compact) => ClipRRect(
     borderRadius: BorderRadius.circular(compact ? 12 : 16),
     child: Image.asset(
-      AppImageAssets.foodPath(food.name),
+      AppImageAssets.foodPath(name),
+      cacheWidth: _thumbnailDecodeWidth,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => FoodImageFallback(compact: compact),
+    ),
+  );
+
+  Future<void> _showImageAttribution(String attribution) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Image credit and license'),
+      content: SelectableText(attribution),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
     ),
   );
 }
@@ -275,6 +496,9 @@ class MealCategoryImage extends StatelessWidget {
     borderRadius: BorderRadius.circular(compact ? 12 : 16),
     child: Image.asset(
       AppImageAssets.mealCategoryPaths[category]!,
+      cacheWidth: compact
+          ? (48 * MediaQuery.devicePixelRatioOf(context)).ceil()
+          : null,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => FoodImageFallback(compact: compact),
     ),
@@ -325,7 +549,7 @@ class FoodCompatibilityWarning extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(
-          color: Colors.orange.shade50,
+          color: NutritionColors.of(context).warningContainer,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -334,7 +558,7 @@ class FoodCompatibilityWarning extends StatelessWidget {
             Icon(
               Icons.warning_amber_rounded,
               size: 14,
-              color: Colors.orange.shade900,
+              color: NutritionColors.of(context).warning,
             ),
             const SizedBox(width: 4),
             Flexible(
@@ -343,7 +567,7 @@ class FoodCompatibilityWarning extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
-                  color: Colors.orange.shade900,
+                  color: NutritionColors.of(context).warning,
                 ),
               ),
             ),
@@ -385,50 +609,128 @@ class _AddToLogSheet extends StatefulWidget {
 class _AddToLogSheetState extends State<_AddToLogSheet> {
   late MealType _type = widget.initial;
   double _servings = 1;
+  bool _adding = false;
 
   @override
   Widget build(BuildContext context) {
     final f = widget.food;
+    final hasIncompleteNutrition =
+        f.hasIncompleteNutrition ||
+        context.watch<DiaryViewModel>().hasIncompleteNutrition;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AppColors.greenLight,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: FoodImage(food: f, compact: true),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        f.name,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
+            Text(
+              'Log this food',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      Text(
-                        f.servingLabel,
-                        style: TextStyle(color: Colors.grey.shade700),
+                      child: FoodImage(food: f, compact: true),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            f.name,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            f.servingLabel,
+                            style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
             const SizedBox(height: 16),
+            const SectionHeader('How much?'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton.filledTonal(
+                      tooltip: 'Decrease servings by 0.5',
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: _servings > 0.5
+                          ? () => setState(() => _servings -= 0.5)
+                          : null,
+                      icon: const Icon(Icons.remove),
+                    ),
+                    Flexible(
+                      child: SizedBox(
+                        width: 120,
+                        child: Semantics(
+                          label: 'Servings',
+                          value: _servings.toStringAsFixed(1),
+                          liveRegion: true,
+                          excludeSemantics: true,
+                          child: Column(
+                            children: [
+                              Text(
+                                _servings.toStringAsFixed(1),
+                                style: const TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const Text(
+                                'servings',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton.filledTonal(
+                      tooltip: 'Increase servings by 0.5',
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: () => setState(() => _servings += 0.5),
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const SectionHeader('Add to'),
             Wrap(
               spacing: 8,
               children: MealType.values
@@ -441,76 +743,134 @@ class _AddToLogSheetState extends State<_AddToLogSheet> {
                   )
                   .toList(),
             ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            const SizedBox(height: 12),
+            const SectionHeader('Nutrition preview'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                IconButton.filledTonal(
-                  onPressed: _servings > 0.5
-                      ? () => setState(() => _servings -= 0.5)
-                      : null,
-                  icon: const Icon(Icons.remove),
-                ),
-                SizedBox(
-                  width: 120,
-                  child: Column(
-                    children: [
-                      Text(
-                        _servings.toStringAsFixed(1),
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const Text('servings', style: TextStyle(fontSize: 12)),
-                    ],
+                for (final nutrient in DailyTargetNutrient.values)
+                  Chip(
+                    label: Text(
+                      '${nutrient.label}: ${f.isNutrientAvailable(nutrient.key) ? '${(_nutrientAmount(f, nutrient) * _servings).toStringAsFixed(nutrient == DailyTargetNutrient.calories ? 0 : 1)} ${nutrient.unit}' : 'Unavailable'}',
+                    ),
                   ),
-                ),
-                IconButton.filledTonal(
-                  onPressed: () => setState(() => _servings += 0.5),
-                  icon: const Icon(Icons.add),
-                ),
               ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              '${f.isNutrientAvailable('calories') ? '${(f.calories * _servings).toStringAsFixed(0)} kcal' : 'Calories not available'} · '
-              '${f.isNutrientAvailable('protein') ? 'P ${(f.protein * _servings).toStringAsFixed(0)} g' : 'Protein not available'} · '
-              '${f.isNutrientAvailable('carbs') ? 'C ${(f.carbs * _servings).toStringAsFixed(0)} g' : 'Carbs not available'} · '
-              '${f.isNutrientAvailable('fat') ? 'F ${(f.fat * _servings).toStringAsFixed(0)} g' : 'Fat not available'}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
+            if (hasIncompleteNutrition) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Some nutrition information is unavailable, so daily target checks may be incomplete.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: () async {
-                final added = await context.read<DiaryViewModel>().add(
-                  f,
-                  _type,
-                  _servings,
-                );
-                if (!context.mounted) return;
-                if (added) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('${f.name} added to ${_type.label}'),
-                    ),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Could not add this food. Check your connection and try again.',
-                      ),
-                    ),
-                  );
-                }
-              },
-              child: const Text('Add to log'),
+              onPressed: _adding ? null : _addToLog,
+              child: Text(_adding ? 'Please wait...' : 'Add to log'),
             ),
           ],
         ),
       ),
     );
+  }
+
+  double _nutrientAmount(Food food, DailyTargetNutrient nutrient) =>
+      switch (nutrient) {
+        DailyTargetNutrient.calories => food.calories,
+        DailyTargetNutrient.protein => food.protein,
+        DailyTargetNutrient.carbs => food.carbs,
+        DailyTargetNutrient.fat => food.fat,
+      };
+
+  Future<void> _addToLog() async {
+    setState(() => _adding = true);
+    final f = widget.food;
+    final diary = context.read<DiaryViewModel>();
+    final profile = context.read<ProfileViewModel>().profile;
+    final availableNutrients = DailyTargetNutrient.values
+        .where((nutrient) => f.isNutrientAvailable(nutrient.key))
+        .toSet();
+    final exceedances = findDailyTargetExceedances(
+      calories: diary.totalCalories + f.calories * _servings,
+      calorieTarget: profile.calorieTarget,
+      protein: diary.totalProtein + f.protein * _servings,
+      proteinTarget: profile.proteinTarget,
+      carbs: diary.totalCarbs + f.carbs * _servings,
+      carbsTarget: profile.carbsTarget,
+      fat: diary.totalFat + f.fat * _servings,
+      fatTarget: profile.fatTarget,
+      available: availableNutrients,
+    );
+
+    try {
+      if (exceedances.isNotEmpty) {
+        final shouldContinue = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Daily target warning'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'After adding this serving, your estimated totals would be above these daily targets:',
+                  ),
+                  const SizedBox(height: 12),
+                  for (final exceedance in exceedances)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(exceedance.message),
+                    ),
+                  const Text(
+                    'Targets are estimates, not medical limits. Would you like to add this food anyway?',
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Continue anyway'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || shouldContinue != true) return;
+      }
+
+      final added = await diary.add(f, _type, _servings);
+      if (!mounted) return;
+      if (added) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              diary.error == null
+                  ? '${f.name} added to ${_type.label}'
+                  : '${f.name} was added, but your log could not refresh. Use Retry to reload it.',
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not add this food. Check your connection and try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
   }
 }

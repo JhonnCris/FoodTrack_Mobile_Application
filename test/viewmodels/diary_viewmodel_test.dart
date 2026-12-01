@@ -10,17 +10,24 @@ import 'package:foodtrack/viewmodels/diary_viewmodel.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _MealRepositoryFake implements MealRepository {
-  _MealRepositoryFake(this.currentUserId, {this.failFoodFrequencies = false});
+  _MealRepositoryFake(
+    this.currentUserId, {
+    this.failFoodFrequencies = false,
+    this.failMealLoads = false,
+  });
 
   final String? Function() currentUserId;
   final bool failFoodFrequencies;
+  bool failMealLoads;
   final Map<String, List<MealEntry>> entriesByUser = {};
   final removeRequests = <Completer<void>>[];
   final removedUserIds = <String>[];
 
   @override
-  Future<List<MealEntry>> loadToday(String timezone) async =>
-      entriesByUser[currentUserId()] ?? [];
+  Future<List<MealEntry>> loadToday(String timezone) async {
+    if (failMealLoads) throw StateError('Meal query failed');
+    return entriesByUser[currentUserId()] ?? [];
+  }
 
   @override
   Future<List<DailyNutrition>> loadNutritionSummary({
@@ -52,8 +59,15 @@ class _MealRepositoryFake implements MealRepository {
 }
 
 class _FoodRepositoryFake implements FoodRepository {
+  _FoodRepositoryFake({this.failFavorites = false});
+
+  final bool failFavorites;
+
   @override
-  Future<List<Food>> loadFavorites() async => [];
+  Future<List<Food>> loadFavorites() async {
+    if (failFavorites) throw StateError('Favorites query failed');
+    return [];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -85,6 +99,57 @@ Future<void> _settleLoads() async {
 }
 
 void main() {
+  test('loads meals even when the favorites query fails', () async {
+    const userId = 'account-a';
+    final meals = _MealRepositoryFake(() => userId)
+      ..entriesByUser[userId] = [_entry('meal-a')];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-anon-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    final viewModel = DiaryViewModel(
+      meals,
+      _FoodRepositoryFake(failFavorites: true),
+      client,
+    )..setUserId(userId);
+
+    await _settleLoads();
+
+    expect(viewModel.entries.map((entry) => entry.id), ['meal-a']);
+    expect(viewModel.error, isNull);
+    expect(viewModel.favoritesError, contains('Unable to load'));
+
+    viewModel.dispose();
+    client.dispose();
+  });
+
+  test('retry reloads meals and clears the error after recovery', () async {
+    const userId = 'account-a';
+    final meals = _MealRepositoryFake(() => userId, failMealLoads: true)
+      ..entriesByUser[userId] = [_entry('meal-a')];
+    final client = SupabaseClient(
+      'https://example.supabase.co',
+      'test-anon-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    final viewModel = DiaryViewModel(meals, _FoodRepositoryFake(), client)
+      ..setUserId(userId);
+
+    await _settleLoads();
+    expect(viewModel.error, contains('Unable to load'));
+
+    meals.failMealLoads = false;
+    await viewModel.load();
+    await _settleLoads();
+
+    expect(viewModel.entries.map((entry) => entry.id), ['meal-a']);
+    expect(viewModel.error, isNull);
+
+    viewModel.dispose();
+    client.dispose();
+  });
+
   test('report remains available when food frequency loading fails', () async {
     const userId = 'account-a';
     final meals = _MealRepositoryFake(() => userId, failFoodFrequencies: true);

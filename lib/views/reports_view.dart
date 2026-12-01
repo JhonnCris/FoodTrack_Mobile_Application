@@ -6,6 +6,7 @@ import '../core/app_theme.dart';
 import '../models/daily_nutrition.dart';
 import '../viewmodels/diary_viewmodel.dart';
 import '../viewmodels/profile_viewmodel.dart';
+import 'widgets/common_widgets.dart';
 
 class ReportsView extends StatelessWidget {
   const ReportsView({super.key});
@@ -17,58 +18,68 @@ class ReportsView extends StatelessWidget {
     final data = diary.reportNutrition;
     return Scaffold(
       appBar: AppBar(title: const Text('Nutrition report')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SegmentedButton<ReportRange>(
-            segments: ReportRange.values
-                .map(
-                  (range) =>
-                      ButtonSegment(value: range, label: Text(range.label)),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 840),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              SegmentedButton<ReportRange>(
+                segments: ReportRange.values
+                    .map(
+                      (range) =>
+                          ButtonSegment(value: range, label: Text(range.label)),
+                    )
+                    .toList(),
+                selected: {diary.reportRange},
+                onSelectionChanged: (ranges) => context
+                    .read<DiaryViewModel>()
+                    .selectReportRange(ranges.first),
+              ),
+              const SizedBox(height: 16),
+              if (diary.reportLoading)
+                const Padding(
+                  padding: EdgeInsets.all(36),
+                  child: Center(child: CircularProgressIndicator()),
                 )
-                .toList(),
-            selected: {diary.reportRange},
-            onSelectionChanged: (ranges) =>
-                context.read<DiaryViewModel>().selectReportRange(ranges.first),
+              else if (diary.reportError != null)
+                _ReportMessage(
+                  icon: Icons.cloud_off_outlined,
+                  message: diary.reportError!,
+                  action: () => context.read<DiaryViewModel>().loadReport(),
+                  actionLabel: 'Retry',
+                )
+              else if (data.isEmpty)
+                const _ReportMessage(
+                  icon: Icons.bar_chart_outlined,
+                  message: 'No report data is available for this range.',
+                )
+              else
+                _ReportContent(
+                  data: data,
+                  target: profile.calorieTarget,
+                  proteinTarget: profile.proteinTarget,
+                  carbsTarget: profile.carbsTarget,
+                  fatTarget: profile.fatTarget,
+                  foodFrequencies: diary.foodFrequencies,
+                  foodFrequenciesLoading: diary.foodFrequenciesLoading,
+                  foodFrequenciesError: diary.foodFrequenciesError,
+                  onRetryFoodFrequencies: context
+                      .read<DiaryViewModel>()
+                      .loadFoodFrequencies,
+                ),
+              const SizedBox(height: 12),
+              Text(
+                'Totals are calculated from saved meal nutrition snapshots. Empty dates are shown as zero; macro totals may be incomplete when food nutrition values are unavailable.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          if (diary.reportLoading)
-            const Padding(
-              padding: EdgeInsets.all(36),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (diary.reportError != null)
-            _ReportMessage(
-              icon: Icons.cloud_off_outlined,
-              message: diary.reportError!,
-              action: () => context.read<DiaryViewModel>().loadReport(),
-              actionLabel: 'Retry',
-            )
-          else if (data.isEmpty)
-            const _ReportMessage(
-              icon: Icons.bar_chart_outlined,
-              message: 'No report data is available for this range.',
-            )
-          else
-            _ReportContent(
-              data: data,
-              target: profile.calorieTarget,
-              proteinTarget: profile.proteinTarget,
-              carbsTarget: profile.carbsTarget,
-              fatTarget: profile.fatTarget,
-              foodFrequencies: diary.foodFrequencies,
-              foodFrequenciesLoading: diary.foodFrequenciesLoading,
-              foodFrequenciesError: diary.foodFrequenciesError,
-              onRetryFoodFrequencies: context
-                  .read<DiaryViewModel>()
-                  .loadFoodFrequencies,
-            ),
-          const SizedBox(height: 12),
-          Text(
-            'Totals are calculated from saved meal nutrition snapshots. Empty dates are shown as zero; macro totals may be incomplete when food nutrition values are unavailable.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -98,6 +109,8 @@ class _ReportContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = NutritionColors.of(context);
+    final useDailyList = MediaQuery.textScalerOf(context).scale(16) > 18;
     final totalCalories = data.fold(0.0, (sum, day) => sum + day.calories);
     final average = totalCalories / data.length;
     final targetHits = data
@@ -124,6 +137,20 @@ class _ReportContent extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
+        NutrientTargetNotice(
+          periodLabel: 'Average daily intake',
+          calories:
+              data.fold(0.0, (sum, day) => sum + day.calories) / data.length,
+          calorieTarget: target,
+          protein:
+              data.fold(0.0, (sum, day) => sum + day.protein) / data.length,
+          proteinTarget: proteinTarget,
+          carbs: data.fold(0.0, (sum, day) => sum + day.carbs) / data.length,
+          carbsTarget: carbsTarget,
+          fat: data.fold(0.0, (sum, day) => sum + day.fat) / data.length,
+          fatTarget: fatTarget,
+        ),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -136,13 +163,16 @@ class _ReportContent extends StatelessWidget {
                 ),
                 Text(
                   'Average intake as a percentage of your current daily targets.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 12),
-                _completion('Calories', target, AppColors.green),
-                _completion('Protein', proteinTarget, AppColors.protein),
-                _completion('Carbohydrates', carbsTarget, AppColors.carbs),
-                _completion('Fat', fatTarget, AppColors.fat),
+                _completion('Calories', target, colors.positive),
+                _completion('Protein', proteinTarget, colors.protein),
+                _completion('Carbohydrates', carbsTarget, colors.carbs),
+                _completion('Fat', fatTarget, colors.fat),
               ],
             ),
           ),
@@ -160,7 +190,10 @@ class _ReportContent extends StatelessWidget {
                 ),
                 Text(
                   'By number of meal entries in this report range.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 if (foodFrequenciesLoading)
@@ -201,28 +234,12 @@ class _ReportContent extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: _tile(
-                'Avg protein',
-                _average((day) => day.protein),
-                AppColors.protein,
-              ),
+              child: _tile('Avg protein', _average((day) => day.protein)),
             ),
             const SizedBox(width: 8),
-            Expanded(
-              child: _tile(
-                'Avg carbs',
-                _average((day) => day.carbs),
-                AppColors.carbs,
-              ),
-            ),
+            Expanded(child: _tile('Avg carbs', _average((day) => day.carbs))),
             const SizedBox(width: 8),
-            Expanded(
-              child: _tile(
-                'Avg fat',
-                _average((day) => day.fat),
-                AppColors.fat,
-              ),
-            ),
+            Expanded(child: _tile('Avg fat', _average((day) => day.fat))),
           ],
         ),
         const SizedBox(height: 16),
@@ -237,17 +254,32 @@ class _ReportContent extends StatelessWidget {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 Text('Daily target: ${target.toStringAsFixed(0)} kcal'),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 190,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: data.map((day) => _bar(day, maxValue)).toList(),
+                if (!useDailyList) ...[
+                  const SizedBox(height: 8),
+                  const Text('! marks days more than 10% above target.'),
+                  const SizedBox(height: 12),
+                  ExcludeSemantics(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          for (final day in data) _bar(day, maxValue, colors),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Daily calorie details'),
+                    children: [
+                      for (final day in data) _dayDetails(context, day),
+                    ],
+                  ),
+                ] else ...[
+                  const SizedBox(height: 8),
+                  for (final day in data) _dayDetails(context, day),
+                ],
               ],
             ),
           ),
@@ -256,33 +288,52 @@ class _ReportContent extends StatelessWidget {
     );
   }
 
-  Widget _bar(DailyNutrition day, double maxValue) {
+  bool _isAboveTarget(DailyNutrition day) => day.calories > target * 1.1;
+
+  Widget _dayDetails(BuildContext context, DailyNutrition day) {
+    final date = MaterialLocalizations.of(context).formatMediumDate(day.day);
+    final calories = '${day.calories.toStringAsFixed(0)} kcal';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(date),
+      subtitle: Text(
+        _isAboveTarget(day)
+            ? '$calories · More than 10% above target'
+            : calories,
+      ),
+    );
+  }
+
+  Widget _bar(DailyNutrition day, double maxValue, NutritionColors colors) {
     final height = maxValue == 0
         ? 4.0
         : (day.calories / maxValue * 126).clamp(4.0, 126.0);
-    final over = day.calories > target * 1.1;
+    final over = _isAboveTarget(day);
     return SizedBox(
-      width: 46,
+      width: 56,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            day.calories.toStringAsFixed(0),
-            style: const TextStyle(fontSize: 10),
+            '${day.calories.toStringAsFixed(0)}${over ? ' !' : ''}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 4),
           Container(
             height: height,
             width: 24,
             decoration: BoxDecoration(
-              color: over ? Colors.orange.shade400 : AppColors.green,
+              color: over ? colors.warning : colors.positive,
               borderRadius: BorderRadius.circular(6),
             ),
           ),
           const SizedBox(height: 6),
           Text(
             DateFormat.Md().format(day.day),
-            style: const TextStyle(fontSize: 10),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12),
           ),
         ],
       ),
@@ -307,7 +358,10 @@ class _ReportContent extends StatelessWidget {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [Text(label), Text('${percent.toStringAsFixed(0)}%')],
+            children: [
+              Flexible(child: Text(label)),
+              Text('${percent.toStringAsFixed(0)}%'),
+            ],
           ),
           const SizedBox(height: 4),
           LinearProgressIndicator(
@@ -319,7 +373,7 @@ class _ReportContent extends StatelessWidget {
     );
   }
 
-  Widget _tile(String label, String value, [Color? color]) => Card(
+  Widget _tile(String label, String value) => Card(
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -327,10 +381,7 @@ class _ReportContent extends StatelessWidget {
         children: [
           Text(label, style: const TextStyle(fontSize: 12)),
           const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(fontWeight: FontWeight.w700, color: color),
-          ),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
     ),

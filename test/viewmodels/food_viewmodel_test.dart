@@ -10,6 +10,7 @@ class _FoodRepositoryFake implements FoodRepository {
   final offsets = <int>[];
   final searches = <String?>[];
   final categories = <String?>[];
+  final onlineQueries = <String>[];
 
   @override
   Future<List<Food>> loadFoods({
@@ -28,6 +29,18 @@ class _FoodRepositoryFake implements FoodRepository {
 
   @override
   Future<List<String>> loadCategories() async => ['Test', 'Other'];
+
+  @override
+  Future<List<Food>> searchOpenFoodFacts(String search) async {
+    onlineQueries.add('openfoodfacts:$search');
+    return [_food('off-result')];
+  }
+
+  @override
+  Future<List<Food>> searchUsda(String search) async {
+    onlineQueries.add('usda:$search');
+    return [_food('usda-result')];
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -109,4 +122,39 @@ void main() {
       viewModel.dispose();
     },
   );
+
+  test('searches an online source with the supplied text', () async {
+    final repository = _FoodRepositoryFake();
+    final viewModel = FoodViewModel(repository);
+    viewModel.setUserId('account-a');
+    repository.requests.single.complete([]);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    await viewModel.searchOnline('usda', query: 'oat milk');
+
+    expect(repository.onlineQueries, ['usda:oat milk']);
+    expect(viewModel.onlineResults.single.id, 'usda-result');
+    expect(viewModel.onlineLoading, isFalse);
+    viewModel.dispose();
+  });
+
+  test('switching from online search keeps the independent catalog', () async {
+    final repository = _FoodRepositoryFake();
+    final viewModel = FoodViewModel(repository);
+    addTearDown(viewModel.dispose);
+    viewModel.setUserId('account-a');
+    repository.requests.single.complete([_food('catalog-food')]);
+    await Future<void>.delayed(Duration.zero);
+
+    await viewModel.searchOnline('openfoodfacts');
+    expect(viewModel.onlineSource, 'openfoodfacts');
+    expect(viewModel.onlineResults.single.id, 'off-result');
+
+    viewModel.showCatalog();
+    expect(viewModel.onlineSource, isNull);
+    expect(viewModel.onlineResults, isEmpty);
+    expect(viewModel.results.single.id, 'catalog-food');
+    expect(repository.requests, hasLength(1));
+  });
 }

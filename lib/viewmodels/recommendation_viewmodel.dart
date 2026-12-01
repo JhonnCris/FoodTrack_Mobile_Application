@@ -17,6 +17,8 @@ class Recommendation {
 }
 
 class RecommendationViewModel extends ChangeNotifier {
+  static const _maxRecommendations = 20;
+
   RecommendationViewModel(this._repo, this._client);
 
   final FoodRepository _repo;
@@ -146,7 +148,7 @@ class RecommendationViewModel extends ChangeNotifier {
 
       recommendations.sort((a, b) => b.score.compareTo(a.score));
       if (_userId != userId || _sessionGeneration != generation) return;
-      _items = recommendations.take(5).toList();
+      _items = recommendations.take(_maxRecommendations).toList();
       _lastSignature = signature;
       notifyListeners();
 

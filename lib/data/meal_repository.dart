@@ -7,6 +7,10 @@ import '../models/meal_entry.dart';
 class MealRepository {
   MealRepository(this._client);
   final SupabaseClient _client;
+  static const _entrySelect =
+      '*, foods(*, food_categories(display_name), '
+      'food_allergens(allergens(code)), food_diet_tags(diet_tag_code)), '
+      'meal_entry_nutrition(*)';
 
   Future<List<MealEntry>> loadToday(String timezone) async {
     final bounds = await _client
@@ -16,12 +20,29 @@ class MealRepository {
     final end = bounds['end_at'] as String;
     final rows = await _client
         .from('meal_entries')
-        .select(
-          '*, foods(*, food_categories(display_name), food_allergens(allergens(code)), food_diet_tags(diet_tag_code)), meal_entry_nutrition(*)',
-        )
+        .select(_entrySelect)
         .gte('logged_at', start)
         .lt('logged_at', end)
         .order('logged_at');
+    return (rows as List)
+        .map((row) => _entry(Map<String, dynamic>.from(row)))
+        .toList();
+  }
+
+  Future<List<MealEntry>> loadHistory({
+    required String userId,
+    int offset = 0,
+    int limit = 50,
+  }) async {
+    if (userId.isEmpty || offset < 0 || limit < 1 || limit > 500) {
+      throw ArgumentError('History page requires a user and limit 1..500.');
+    }
+    final rows = await _client
+        .from('meal_entries')
+        .select(_entrySelect)
+        .eq('user_id', userId)
+        .order('logged_at', ascending: false)
+        .range(offset, offset + limit - 1);
     return (rows as List)
         .map((row) => _entry(Map<String, dynamic>.from(row)))
         .toList();
@@ -109,9 +130,15 @@ class MealRepository {
 
   MealEntry _entry(Map<String, dynamic> row) {
     final f = Map<String, dynamic>.from(row['foods'] as Map);
-    final n =
-        ((row['meal_entry_nutrition'] as List?)?.firstOrNull as Map?) ??
-        const {};
+    final rawNutrition = row['meal_entry_nutrition'];
+    final Map n;
+    if (rawNutrition is Map) {
+      n = rawNutrition;
+    } else if (rawNutrition is List) {
+      n = rawNutrition.whereType<Map>().firstOrNull ?? const {};
+    } else {
+      n = const {};
+    }
     double d(Map value, String key) => (value[key] as num?)?.toDouble() ?? 0;
     final allergens = (f['food_allergens'] as List? ?? const [])
         .map((e) => ((e as Map)['allergens'] as Map?)?['code'] as String?)
@@ -138,6 +165,10 @@ class MealRepository {
       sodium: d(f, 'sodium_mg'),
       allergens: allergens,
       dietTags: tags,
+      source: f['source'] as String? ?? 'user',
+      externalId: f['external_id'] as String?,
+      imagePath: f['image_path'] as String?,
+      sourceImageUrl: f['source_image_url'] as String?,
       description: f['description'] ?? '',
       unavailableNutrients: {
         if (f['calories_kcal'] == null) 'calories',

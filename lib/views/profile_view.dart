@@ -10,6 +10,8 @@ import '../models/user_profile.dart';
 import '../viewmodels/profile_viewmodel.dart';
 import '../viewmodels/session_viewmodel.dart';
 import 'widgets/common_widgets.dart';
+import 'widgets/goal_icon.dart';
+import 'food_history_sheet.dart';
 
 class ProfileView extends StatelessWidget {
   const ProfileView({super.key});
@@ -37,14 +39,45 @@ class ProfileView extends StatelessWidget {
                   profileVm.saving ? Icons.sync : Icons.cloud_off_outlined,
                 ),
                 actions: [
-                  if (profileVm.hasPendingSave)
-                    TextButton(
-                      onPressed: profileVm.retrySave,
-                      child: const Text('Retry'),
-                    ),
+                  TextButton(
+                    onPressed: profileVm.hasPendingSave
+                        ? profileVm.retrySave
+                        : null,
+                    child: Text(profileVm.hasPendingSave ? 'Retry' : 'Saving…'),
+                  ),
                 ],
               ),
             ),
+          Card(
+            color: Theme.of(context).colorScheme.primaryContainer,
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.person_outline_rounded),
+              ),
+              title: Text(
+                p.name,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                '${p.age} years · ${p.heightCm.toStringAsFixed(0)} cm · ${p.weightKg.toStringAsFixed(1)} kg',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showProfileDetails(context),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+          const SectionHeader('Your plan'),
+          Card(
+            child: ListTile(
+              leading: GoalIcon(p.goal),
+              title: const Text('Fitness goal'),
+              subtitle: Text(p.goal.label),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showProfileDetails(context),
+            ),
+          ),
+          const SizedBox(height: 12),
           const SectionHeader('Daily targets'),
           Card(
             child: Padding(
@@ -67,7 +100,7 @@ class ProfileView extends StatelessWidget {
                           : 'Custom targets set by you.',
                       style: TextStyle(
                         fontSize: 12,
-                        color: Colors.grey.shade600,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -76,28 +109,12 @@ class ProfileView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person)),
-              title: Text(
-                p.name,
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text(
-                '${p.age} years · ${p.heightCm.toStringAsFixed(0)} cm · ${p.weightKg.toStringAsFixed(1)} kg',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _showProfileDetails(context),
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          const SizedBox(height: 12),
           OutlinedButton(
             onPressed: () => _editTargets(context),
             child: const Text('Set custom targets'),
           ),
           const SizedBox(height: 24),
+          const SectionHeader('Account & privacy'),
           const _AccountDataControls(),
           const SizedBox(height: 24),
           OutlinedButton.icon(
@@ -109,7 +126,10 @@ class ProfileView extends StatelessWidget {
           Center(
             child: Text(
               'FoodTrack prototype · Not medical advice',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -224,7 +244,7 @@ class ProfileView extends StatelessWidget {
                       'Select all that apply, or add a specific allergy.',
                       style: TextStyle(
                         fontSize: 13,
-                        color: Colors.grey.shade700,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -478,7 +498,10 @@ class ProfileView extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'For example: banana, sesame, or a medication ingredient.',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
@@ -598,69 +621,91 @@ class ProfileView extends StatelessWidget {
           20,
           MediaQuery.of(context).viewInsets.bottom + 20,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Custom daily targets',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Overrides the estimated targets (FR-22).',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: cal,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Calories (kcal)'),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: pro,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Protein (g)'),
-                  ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Custom daily targets',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Overrides the estimated targets (FR-22).',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: carb,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Carbs (g)'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: cal,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Calories (kcal)'),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: pro,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Protein (g)',
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: fat,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Fat (g)'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: carb,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Carbs (g)'),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                vm.setCustomTargets(
-                  calories: double.tryParse(cal.text) ?? p.calorieTarget,
-                  protein: double.tryParse(pro.text) ?? p.proteinTarget,
-                  carbs: double.tryParse(carb.text) ?? p.carbsTarget,
-                  fat: double.tryParse(fat.text) ?? p.fatTarget,
-                );
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Custom targets saved')),
-                );
-              },
-              child: const Text('Save targets'),
-            ),
-          ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: fat,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Fat (g)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: () async {
+                  final saved = await vm.setCustomTargets(
+                    calories: double.tryParse(cal.text) ?? p.calorieTarget,
+                    protein: double.tryParse(pro.text) ?? p.proteinTarget,
+                    carbs: double.tryParse(carb.text) ?? p.carbsTarget,
+                    fat: double.tryParse(fat.text) ?? p.fatTarget,
+                  );
+                  if (!context.mounted) return;
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        saved
+                            ? 'Custom targets saved'
+                            : vm.hasPendingSave
+                            ? 'Targets saved on this device; sync will retry.'
+                            : 'Could not save custom targets. Please try again.',
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Save targets'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => showFoodHistorySheet(context),
+                icon: const Icon(Icons.history),
+                label: const Text('Food history'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -764,6 +809,7 @@ class _AccountDataControlsState extends State<_AccountDataControls> {
                   : null,
               style: FilledButton.styleFrom(
                 backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
               ),
               child: const Text('Delete account'),
             ),

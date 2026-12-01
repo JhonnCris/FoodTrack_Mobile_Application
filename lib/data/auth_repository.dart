@@ -22,6 +22,17 @@ String friendlyAuthError(AuthException error) {
   if (normalized.contains('password should be at least')) {
     return 'Choose a longer password and try again.';
   }
+  if (normalized.contains('failed host lookup') ||
+      normalized.contains('no address associated with hostname') ||
+      normalized.contains('socketexception') ||
+      normalized.contains('clientexception') ||
+      normalized.contains('network is unreachable') ||
+      normalized.contains('connection timed out') ||
+      normalized.contains('connection refused')) {
+    return 'FoodTrack could not reach its server. Check your internet connection, '
+        'then try another network or temporarily turn off VPN or private DNS '
+        'filtering. This is not an incorrect-password error.';
+  }
 
   return message.isEmpty ? 'Authentication failed. Please try again.' : message;
 }

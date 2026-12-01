@@ -11,9 +11,11 @@ import 'data/auth_repository.dart';
 import 'data/profile_repository.dart';
 import 'data/pending_profile_store.dart';
 import 'viewmodels/diary_viewmodel.dart';
+import 'viewmodels/food_history_viewmodel.dart';
 import 'viewmodels/food_viewmodel.dart';
 import 'viewmodels/onboarding_viewmodel.dart';
 import 'viewmodels/profile_viewmodel.dart';
+import 'viewmodels/reaction_viewmodel.dart';
 import 'viewmodels/recommendation_viewmodel.dart';
 import 'viewmodels/session_viewmodel.dart';
 import 'views/auth_view.dart';
@@ -25,6 +27,7 @@ import 'views/reset_password_view.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   String? initializationError;
+  String? startupWarning;
   AppServices? services;
   if (!AppConfig.hasSupabase) {
     initializationError = AppConfig.supabaseConfigurationError;
@@ -34,26 +37,66 @@ Future<void> main() async {
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.supabaseAnonKey,
       );
+    } catch (error) {
+      initializationError = _supabaseInitializationError(error);
+    }
+    if (initializationError == null) {
+      PendingProfileStore pendingProfileStore;
+      try {
+        pendingProfileStore = await PendingProfileStore.create();
+      } catch (_) {
+        pendingProfileStore = PendingProfileStore.memory();
+        startupWarning =
+            'Secure storage is unavailable. FoodTrack can still run, but '
+            'unsynced profile changes may be lost if the app closes.';
+      }
       services = AppServices(
         Supabase.instance.client,
-        pendingProfileStore: await PendingProfileStore.create(),
+        pendingProfileStore: pendingProfileStore,
       );
-    } catch (_) {
-      initializationError =
-          'App services could not be initialized. Check the Supabase '
-          'configuration and secure storage availability.';
     }
   }
   runApp(
-    FoodTrackApp(services: services, initializationError: initializationError),
+    FoodTrackApp(
+      services: services,
+      initializationError: initializationError,
+      startupWarning: startupWarning,
+    ),
   );
 }
 
+String _supabaseInitializationError(Object error) {
+  var details = error
+      .toString()
+      .replaceAll(AppConfig.supabaseUrl, '<Supabase URL>')
+      .replaceAll(AppConfig.supabaseAnonKey, '<redacted key>')
+      .replaceAll(RegExp(r'https?://[^\s)]+'), '<URL>')
+      .replaceAll(
+        RegExp(r'\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b'),
+        '<redacted JWT>',
+      )
+      .replaceAll(
+        RegExp(r'Bearer\s+\S+', caseSensitive: false),
+        'Bearer <redacted>',
+      );
+  if (details.length > 240) {
+    details = '${details.substring(0, 240)}...';
+  }
+  return 'Supabase could not be initialized '
+      '(${error.runtimeType}).\n$details';
+}
+
 class FoodTrackApp extends StatelessWidget {
-  const FoodTrackApp({super.key, this.services, this.initializationError});
+  const FoodTrackApp({
+    super.key,
+    this.services,
+    this.initializationError,
+    this.startupWarning,
+  });
 
   final AppServices? services;
   final String? initializationError;
+  final String? startupWarning;
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +110,7 @@ class FoodTrackApp extends StatelessWidget {
         title: 'FoodTrack',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
+        themeMode: ThemeMode.light,
         home: ConfigurationErrorView(message: configurationError),
       );
     }
@@ -104,11 +148,28 @@ class FoodTrackApp extends StatelessWidget {
             return diary;
           },
         ),
+        ChangeNotifierProxyProvider<SessionViewModel, FoodHistoryViewModel>(
+          create: (c) => FoodHistoryViewModel(
+            c.read<MealRepository>(),
+            c.read<FoodRepository>(),
+          ),
+          update: (_, session, history) {
+            history!.setUserId(session.userId);
+            return history;
+          },
+        ),
         ChangeNotifierProxyProvider<SessionViewModel, FoodViewModel>(
           create: (c) => FoodViewModel(c.read<FoodRepository>()),
           update: (_, session, foods) {
             foods!.setUserId(session.userId);
             return foods;
+          },
+        ),
+        ChangeNotifierProxyProvider<SessionViewModel, ReactionViewModel>(
+          create: (c) => ReactionViewModel(c.read<FoodRepository>()),
+          update: (_, session, reactions) {
+            reactions!.setUserId(session.userId);
+            return reactions;
           },
         ),
         ChangeNotifierProxyProvider3<
@@ -132,10 +193,49 @@ class FoodTrackApp extends StatelessWidget {
         title: 'FoodTrack',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
-        home: const _ProfileSaveLifecycle(child: _Root()),
+        themeMode: ThemeMode.light,
+        home: _StartupNotice(
+          message: startupWarning,
+          child: const _ProfileSaveLifecycle(child: _Root()),
+        ),
       ),
     );
   }
+}
+
+class _StartupNotice extends StatefulWidget {
+  const _StartupNotice({required this.message, required this.child});
+
+  final String? message;
+  final Widget child;
+
+  @override
+  State<_StartupNotice> createState() => _StartupNoticeState();
+}
+
+class _StartupNoticeState extends State<_StartupNotice> {
+  bool _noticeScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final message = widget.message;
+    if (message == null || _noticeScheduled) return;
+    _noticeScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: const Duration(seconds: 10),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _ProfileSaveLifecycle extends StatefulWidget {
@@ -178,10 +278,7 @@ class _Root extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<SessionViewModel>();
-    if (session.loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    if (session.passwordRecoveryInProgress) return const ResetPasswordView();
+    if (session.showPasswordRecovery) return const ResetPasswordView();
     if (!session.signedIn) return const AuthView();
     final profile = context.watch<ProfileViewModel>();
     if (profile.loading) {

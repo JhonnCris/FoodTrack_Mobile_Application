@@ -19,4 +19,19 @@ void main() {
       contains('Forgot password'),
     );
   });
+
+  test('hides the server hostname in DNS and connection errors', () {
+    final message = friendlyAuthError(
+      AuthException(
+        "ClientException with SocketException: Failed host lookup: "
+        "'private-project.supabase.co' "
+        '(OS Error: No address associated with hostname)',
+      ),
+    );
+
+    expect(message, contains('Check your internet connection'));
+    expect(message, contains('not an incorrect-password error'));
+    expect(message, isNot(contains('private-project.supabase.co')));
+    expect(message, isNot(contains('ClientException')));
+  });
 }

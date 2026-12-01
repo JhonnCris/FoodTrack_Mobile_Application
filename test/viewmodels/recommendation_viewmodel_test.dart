@@ -117,6 +117,54 @@ void main() {
     client.dispose();
   });
 
+  test(
+    'shows more catalog recommendations including imported online foods',
+    () async {
+      final client = SupabaseClient(
+        'https://example.supabase.co',
+        'test-anon-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+      );
+      final foodRepository = _FoodRepositoryFake();
+      final diary = DiaryViewModel(
+        _MealRepositoryFake(),
+        foodRepository,
+        client,
+      );
+      final viewModel = RecommendationViewModel(foodRepository, client)
+        ..setUserId('account-a');
+      final profile = UserProfile();
+
+      final result = viewModel.generate(profile, diary, trigger: 'manual');
+      foodRepository.requests.single.complete([
+        for (var index = 0; index < 19; index++)
+          _balancedFood('catalog-$index', 'Catalog food $index'),
+        Food(
+          id: 'online-usda-food',
+          name: 'Biryani',
+          category: 'Custom',
+          emoji: '🍽️',
+          servingLabel: '100 g',
+          calories: 300,
+          protein: 12,
+          carbs: 20,
+          fat: 5,
+          fiber: 5,
+          source: 'usda',
+          externalId: 'fdc-123',
+        ),
+      ]);
+      await result;
+
+      expect(viewModel.items, hasLength(20));
+      expect(viewModel.items.any((item) => item.food.source == 'usda'), isTrue);
+
+      viewModel.dispose();
+      diary.dispose();
+      client.dispose();
+    },
+  );
+
   test('discards stale recommendations after an account switch', () async {
     final client = SupabaseClient(
       'https://example.supabase.co',

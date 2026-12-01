@@ -5,82 +5,204 @@ import '../models/food.dart';
 import '../models/meal_entry.dart';
 import '../viewmodels/diary_viewmodel.dart';
 import '../viewmodels/food_viewmodel.dart';
+import '../viewmodels/profile_viewmodel.dart';
+import 'food_history_sheet.dart';
 import 'widgets/common_widgets.dart';
 
-class LogView extends StatelessWidget {
+enum _LogSection { today, history }
+
+class LogView extends StatefulWidget {
   const LogView({super.key});
+
+  @override
+  State<LogView> createState() => _LogViewState();
+}
+
+class _LogViewState extends State<LogView> {
+  _LogSection _section = _LogSection.today;
 
   @override
   Widget build(BuildContext context) {
     final diary = context.watch<DiaryViewModel>();
+    final profile = context.watch<ProfileViewModel>().profile;
+
+    final showingHistory = _section == _LogSection.history;
+    final todayBody = diary.error != null && diary.entries.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.all(16),
+            child: DiaryLoadStatus(
+              loading: diary.loading,
+              message: diary.error!,
+              onRetry: diary.load,
+            ),
+          )
+        : diary.loading && diary.entries.isEmpty
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  MaterialLocalizations.of(context)
+                      .formatFullDate(DateTime.now()),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              if (diary.error != null)
+                DiaryLoadStatus(
+                  loading: diary.loading,
+                  message: diary.error!,
+                  onRetry: diary.load,
+                ),
+              if (diary.favoritesError != null)
+                DiaryLoadStatus(
+                  loading: diary.loading,
+                  message:
+                      '${diary.favoritesError} Your meals are still available.',
+                  onRetry: diary.load,
+                ),
+              if (diary.hasIncompleteNutrition)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text(
+                      'Some foods have incomplete nutrition data; their missing values are not included in daily totals.',
+                    ),
+                  ),
+                ),
+              if (diary.hasIncompleteNutrition) const SizedBox(height: 12),
+              NutrientTargetNotice(
+                periodLabel: "Today's intake",
+                calories: diary.totalCalories,
+                calorieTarget: profile.calorieTarget,
+                protein: diary.totalProtein,
+                proteinTarget: profile.proteinTarget,
+                carbs: diary.totalCarbs,
+                carbsTarget: profile.carbsTarget,
+                fat: diary.totalFat,
+                fatTarget: profile.fatTarget,
+              ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Daily total',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${diary.totalCalories.round()} / ${profile.calorieTarget.round()} kcal',
+                      ),
+                      const SizedBox(height: 8),
+                      LinearProgressIndicator(
+                        value: profile.calorieTarget > 0
+                            ? (diary.totalCalories / profile.calorieTarget)
+                                  .clamp(0.0, 1.0)
+                            : 0,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              for (final type in MealType.values) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              type.label,
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            Text(
+                              '${diary.caloriesFor(type).round()} kcal',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _openPicker(context, type),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                ),
+                if (diary.entriesFor(type).isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'Nothing logged yet',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  ...diary
+                      .entriesFor(type)
+                      .map(
+                        (e) => Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: _EntryTile(entry: e),
+                        ),
+                      ),
+              ],
+            ],
+          );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Today\'s log')),
-      body: diary.error != null && diary.entries.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.all(16),
-              child: DiaryLoadStatus(
-                loading: false,
-                message: diary.error!,
-                onRetry: diary.load,
-              ),
-            )
-          : diary.loading && diary.entries.isEmpty
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-              children: [
-                if (diary.error != null)
-                  DiaryLoadStatus(
-                    loading: false,
-                    message: diary.error!,
-                    onRetry: diary.load,
+      appBar: AppBar(title: const Text('Daily log')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<_LogSection>(
+                segments: const [
+                  ButtonSegment(value: _LogSection.today, label: Text('Today')),
+                  ButtonSegment(
+                    value: _LogSection.history,
+                    label: Text('History'),
                   ),
-                if (diary.hasIncompleteNutrition)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(14),
-                      child: Text(
-                        'Some foods have incomplete nutrition data; their missing values are not included in daily totals.',
-                      ),
-                    ),
-                  ),
-                for (final type in MealType.values) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: SectionHeader(
-                      type.label,
-                      action: '+ Add',
-                      onAction: () => _openPicker(context, type),
-                    ),
-                  ),
-                  if (diary.entriesFor(type).isEmpty)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          'Nothing logged yet',
-                          style: TextStyle(color: Colors.grey.shade600),
-                        ),
-                      ),
-                    )
-                  else
-                    ...diary
-                        .entriesFor(type)
-                        .map(
-                          (e) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _EntryTile(entry: e),
-                          ),
-                        ),
                 ],
+                selected: {_section},
+                onSelectionChanged: (selection) =>
+                    setState(() => _section = selection.single),
+              ),
+            ),
+          ),
+          Expanded(
+            child: IndexedStack(
+              index: showingHistory ? 1 : 0,
+              sizing: StackFit.expand,
+              children: [
+                TickerMode(enabled: !showingHistory, child: todayBody),
+                if (showingHistory) const FoodHistoryPane(),
               ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openPicker(context, MealType.snack),
-        icon: const Icon(Icons.add),
-        label: const Text('Add food'),
+          ),
+        ],
       ),
+      floatingActionButton: showingHistory
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'log-add-food',
+              onPressed: () => _openPicker(context, MealType.snack),
+              icon: const Icon(Icons.add),
+              label: const Text('Add food'),
+            ),
     );
   }
 
@@ -108,10 +230,13 @@ class _EntryTile extends StatelessWidget {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 20),
         decoration: BoxDecoration(
-          color: Colors.red.shade400,
+          color: Theme.of(context).colorScheme.errorContainer,
           borderRadius: BorderRadius.circular(16),
         ),
-        child: const Icon(Icons.delete, color: Colors.white),
+        child: Icon(
+          Icons.delete,
+          color: Theme.of(context).colorScheme.onErrorContainer,
+        ),
       ),
       confirmDismiss: (_) async {
         final removed = await diary.remove(entry.id);
@@ -135,12 +260,12 @@ class _EntryTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              tooltip: 'Less',
+              tooltip: 'Decrease servings by 0.5',
               icon: const Icon(Icons.remove_circle_outline),
               onPressed: () => _changeServings(context, entry.servings - 0.5),
             ),
             IconButton(
-              tooltip: 'More',
+              tooltip: 'Increase servings by 0.5',
               icon: const Icon(Icons.add_circle_outline),
               onPressed: () => _changeServings(context, entry.servings + 0.5),
             ),
@@ -189,10 +314,13 @@ class _FoodPickerSheet extends StatelessWidget {
         ),
         ...foods.map(
           (f) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: 12),
             child: FoodTile(
               food: f,
-              trailing: const Icon(Icons.add_circle, color: Colors.green),
+              trailing: Icon(
+                Icons.add_circle,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               onTap: () {
                 Navigator.pop(context);
                 showAddToLogSheet(context, f, initial: type);

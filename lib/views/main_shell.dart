@@ -6,7 +6,7 @@ import 'home_view.dart';
 import 'log_view.dart';
 import 'profile_view.dart';
 
-/// Bottom navigation: Home, Food, Log, For You, Profile (section 12.2).
+/// Primary navigation: Home, Food, Log, For You, Profile (section 12.2).
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
 
@@ -29,40 +29,79 @@ class _MainShellState extends State<MainShell> {
       const ProfileView(),
     ];
 
+    final useRail = MediaQuery.sizeOf(context).width >= 840;
+
     return Scaffold(
-      // IndexedStack keeps each tab's scroll position and state.
-      body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: _go,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.restaurant_menu_outlined),
-            selectedIcon: Icon(Icons.restaurant_menu),
-            label: 'Food',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.edit_note_outlined),
-            selectedIcon: Icon(Icons.edit_note),
-            label: 'Log',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome),
-            label: 'For You',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
+      body: Row(
+        children: [
+          if (useRail)
+            SafeArea(
+              right: false,
+              child: NavigationRail(
+                selectedIndex: _index,
+                onDestinationSelected: _go,
+                labelType: NavigationRailLabelType.all,
+                scrollable: true,
+                destinations: [
+                  for (final destination in _destinations)
+                    NavigationRailDestination(
+                      icon: destination.icon,
+                      selectedIcon: destination.selectedIcon,
+                      label: Text(destination.label),
+                    ),
+                ],
+              ),
+            ),
+          Expanded(
+            key: const ValueKey('tab-content'),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: IndexedStack(
+                  index: _index,
+                  sizing: StackFit.expand,
+                  children: pages,
+                ),
+              ),
+            ),
           ),
         ],
       ),
+      bottomNavigationBar: useRail
+          ? null
+          : NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: _go,
+              destinations: _destinations,
+            ),
     );
   }
+
+  static const _destinations = [
+    NavigationDestination(
+      icon: Icon(Icons.home_outlined),
+      selectedIcon: Icon(Icons.home),
+      label: 'Home',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.restaurant_menu_outlined),
+      selectedIcon: Icon(Icons.restaurant_menu),
+      label: 'Food',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.edit_note_outlined),
+      selectedIcon: Icon(Icons.edit_note),
+      label: 'Log',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.auto_awesome_outlined),
+      selectedIcon: Icon(Icons.auto_awesome),
+      label: 'For You',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.person_outline),
+      selectedIcon: Icon(Icons.person),
+      label: 'Profile',
+    ),
+  ];
 }

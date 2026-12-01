@@ -20,6 +20,11 @@ class FoodViewModel extends ChangeNotifier {
   bool _loadingMore = false;
   bool _hasMore = false;
   bool _categoriesLoaded = false;
+  List<Food> _onlineResults = [];
+  bool _onlineLoading = false;
+  String? _onlineError;
+  String? _onlineSource;
+  int _onlineGeneration = 0;
   String? _error;
   Timer? _searchTimer;
 
@@ -27,6 +32,10 @@ class FoodViewModel extends ChangeNotifier {
   String get category => _category;
   List<Food> get foods => List.unmodifiable(_foods);
   List<Food> get results => List.unmodifiable(_foods);
+  List<Food> get onlineResults => List.unmodifiable(_onlineResults);
+  bool get onlineLoading => _onlineLoading;
+  String? get onlineError => _onlineError;
+  String? get onlineSource => _onlineSource;
   bool get loading => _loading;
   bool get loadingMore => _loadingMore;
   bool get hasMore => _hasMore;
@@ -37,6 +46,11 @@ class FoodViewModel extends ChangeNotifier {
     if (_userId == userId) return;
     _userId = userId;
     _searchTimer?.cancel();
+    _onlineGeneration++;
+    _onlineResults = [];
+    _onlineSource = null;
+    _onlineError = null;
+    _onlineLoading = false;
     _loadGeneration++;
     _foods = [];
     _categories = ['All'];
@@ -120,9 +134,14 @@ class FoodViewModel extends ChangeNotifier {
     }
   }
 
-  void setQuery(String query) {
+  void setQuery(String query, {bool keepOnlineSource = false}) {
     if (_query == query) return;
     _query = query;
+    _onlineGeneration++;
+    _onlineResults = [];
+    _onlineError = null;
+    if (!keepOnlineSource) _onlineSource = null;
+    _onlineLoading = false;
     _searchTimer?.cancel();
     _loadGeneration++;
     _foods = [];
@@ -136,6 +155,65 @@ class FoodViewModel extends ChangeNotifier {
     });
   }
 
+  void showCatalog() {
+    if (_onlineSource == null && _onlineError == null) return;
+    _onlineGeneration++;
+    _onlineSource = null;
+    _onlineResults = [];
+    _onlineError = null;
+    _onlineLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> searchOnline(String source, {String? query}) async {
+    if (_userId == null) {
+      _onlineError = 'Sign in to search online food sources.';
+      notifyListeners();
+      return;
+    }
+    if (source != 'openfoodfacts' && source != 'usda') {
+      throw ArgumentError.value(source, 'source');
+    }
+    final searchTerm = query?.trim() ?? _query;
+    _onlineLoading = true;
+    _onlineError = null;
+    _onlineResults = [];
+    _onlineSource = source;
+    final requestId = ++_onlineGeneration;
+    notifyListeners();
+    try {
+      final results = source == 'openfoodfacts'
+          ? await _repo.searchOpenFoodFacts(searchTerm)
+          : await _repo.searchUsda(searchTerm);
+      if (_onlineGeneration != requestId) return;
+      _onlineResults = results;
+    } catch (_) {
+      if (_onlineGeneration != requestId) return;
+      _onlineError = source == 'openfoodfacts'
+          ? 'Open Food Facts search failed. Check your connection and try again.'
+          : 'USDA search failed. Check the Edge Function and try again.';
+    } finally {
+      if (_onlineGeneration == requestId) {
+        _onlineLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<Food> saveExternalFood(Food food) async {
+    final userId = _userId;
+    if (userId == null) throw StateError('You must be signed in to save food.');
+    final saved = await _repo.saveExternalFood(food);
+    if (_userId == userId) unawaited(load());
+    return saved;
+  }
+
+  Future<List<Food>> findSimilarFoods(String name) =>
+      _repo.findSimilarFoods(name);
+
+  Future<void> reportFood(String foodId, String reason) =>
+      _repo.reportFood(foodId, reason);
+
   void setCategory(String category) {
     if (_category == category) return;
     _category = category;
@@ -148,12 +226,15 @@ class FoodViewModel extends ChangeNotifier {
     required String servingLabel,
     required String description,
     required double calories,
-    required double protein,
-    required double carbs,
-    required double fat,
-    double fiber = 0,
-    double sugar = 0,
-    double sodium = 0,
+    required double? protein,
+    required double? carbs,
+    required double? fat,
+    double? fiber = 0,
+    double? sugar = 0,
+    double? sodium = 0,
+    Uint8List? imageBytes,
+    String imageContentType = 'image/jpeg',
+    Food? nutritionSource,
   }) async {
     final userId = _userId;
     if (userId == null) {
@@ -171,6 +252,9 @@ class FoodViewModel extends ChangeNotifier {
       fiber: fiber,
       sugar: sugar,
       sodium: sodium,
+      imageBytes: imageBytes,
+      imageContentType: imageContentType,
+      nutritionSource: nutritionSource,
     );
     if (_userId == userId &&
         (_category == 'All' || _category == food.category) &&
@@ -179,6 +263,20 @@ class FoodViewModel extends ChangeNotifier {
       unawaited(load());
     }
     return food;
+  }
+
+  Future<Food> addFoodPhoto({
+    required Food food,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final updated = await _repo.addFoodPhoto(
+      food: food,
+      bytes: bytes,
+      contentType: contentType,
+    );
+    unawaited(load());
+    return updated;
   }
 
   @override
